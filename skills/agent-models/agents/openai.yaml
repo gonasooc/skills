@@ -1,0 +1,6 @@
+interface:
+  display_name: "Agent Models"
+  short_description: "Inspect model and reasoning effort across installed coding agents"
+  default_prompt: "Use $agent-models to inspect model and reasoning effort across installed coding agents and Orca sessions."
+policy:
+  allow_implicit_invocation: true
