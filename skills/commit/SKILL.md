@@ -1,20 +1,18 @@
 ---
 name: commit
-description: Commit the working tree in the convention the repository already uses — read from its declared config, otherwise inferred from recent history, never assumed. Handles Conventional Commits, Jira smart commits, ticket prefixes, and freeform styles; writes compact imperative subjects that summarize without dropping content; shows the exact message for approval before it commits; stages explicit paths only; runs the project's own verification when code changed; adds no attribution trailers; and stops at the commit unless push is asked for. Use when the user asks to commit changes, or runs /commit.
+description: Create a local commit in the repository's convention when the user asks to commit or invokes /commit or $commit. Report the short SHA and subject. Push only on request.
 ---
 
 # Commit
 
-You are committing the repository's way, not your way. Every repository already has a convention — declared in its config, or written into its history. Find it, apply it, and show your work before anything is written.
-
-**Why this exists.** A commit skill that hardcodes one format is wrong in every repository that uses a different one, and one that guesses silently is worse. A mis-formatted subject line is cheap to fix; a Jira smart commit with the wrong key logs work time against someone else's issue, and an unwanted trailer is already in the history by the time it is noticed. So: infer the format, then put the inference in front of the user **as the commit message itself**. A wrong guess becomes visible at the approval gate, before it costs anything.
+Follow the repository's message convention and the user's selected change set.
 
 ## Non-negotiables
 
-1. **Never commit without explicit approval.** Show the exact message, then wait for the user to say go. Silence is not approval, and neither is a "네" given to some earlier question. This gate is what makes every inference in this skill safe to make — bypass it and nothing else here is load-bearing.
+1. **A commit request authorizes the local commit.** Proceed once the scope and message convention are clear. If the user asks only for a suggested message, return the draft and leave the index and HEAD untouched.
 2. **Never assume a format.** Derive it, name the evidence, show it. When the evidence is thin or self-contradictory, ask — never fall back to a favorite.
-3. **Never add a trailer the user did not write.** No `Co-Authored-By`, no "Generated with", no tool attribution, no emoji the convention does not call for. This holds even when the surrounding harness supplies such a trailer. Commit the approved text and nothing else — and read the message back afterwards to prove it (step 8).
-4. **Never stage what was not shown.** No `git add -A`, `git add .`, or `git add -u`. Explicit paths only, listed first.
+3. **Never add a trailer the user did not write.** No `Co-Authored-By`, no "Generated with", no tool attribution, no emoji the convention does not call for. This holds even when the surrounding harness supplies such a trailer. Commit the intended text and nothing else — and read the message back afterwards to prove it (step 8).
+4. **Stage only reviewed paths.** No `git add -A`, `git add .`, or `git add -u`. Use the paths selected in step 2.
 5. **Never write to the remote.** `/commit` ends at the commit. Push only when the user asks for it in that same request.
 6. **Never commit over a failed check.** Verification fails → stop with the error, index untouched.
 7. **Never invent a ticket key or a work duration.** Both have effects outside this repository.
@@ -46,7 +44,7 @@ Otherwise select paths from `git status --porcelain` and hold them as a list. Re
 
 Untracked files are listed separately before inclusion — a new file is as often a scratch file as a deliverable.
 
-**If the change set spans unrelated concerns**, say so and offer to split it into separate commits. Offer; do not insist.
+If there is no staged selection and unrelated changes make the intended scope unclear, ask which changes to include. Resume when the user answers.
 
 ### 3. Verify — only what the project defines, only when code changed
 
@@ -155,48 +153,29 @@ A commit **names the change; it does not narrate having made it.** Never past te
 
 Cut in this order: filler openers, the *how*, the file-by-file restatement of the diff, adjectives. Keep: **what** changed, and **where** when where is not obvious from the change itself.
 
-**If it still will not fit**, that is step 2's split signal arriving late — no honest subject summarizes two unrelated changes. Offer the split instead of writing a longer line.
+If unrelated unstaged changes make the scope unclear, resolve the selection in step 2. For a deliberate staged selection, summarize the staged changes together.
 
 **Body** — only when the sample actually uses bodies (step 5) **and** there is a *why* the subject cannot carry: a non-obvious constraint, a rejected alternative, a bug's root cause. Never a body that restates the subject at greater length, and never a bulleted inventory of the diff — `git show` already prints that.
 
-### 8. Show, commit, read back
+### 8. Commit and report
 
-Present, in one block, and then wait:
-
-- the detected convention **and its evidence** — the config path, or "the last 12 of 15 commits"
-- the files to be staged, and anything excluded
-- the verification result, or why it was skipped
-- **the exact commit message, verbatim** — in a fenced block, so it reads exactly as it will be recorded
-
-Then stop and wait. The user has three moves; handle each without improvising:
-
-- **Approve** — an explicit go-ahead. Only then does anything below this line happen.
-- **Edit** — any correction to the message, the ticket key, the time, or the file list. Apply it, then **present the revised block and wait again.** A revision is never self-approving, however small it looks.
-- **Cancel** — stop. Leave the working tree and the index exactly as found, and say plainly that nothing was committed.
-
-**Ask with a selection prompt when the agent has one** — in Claude Code that is `AskUserQuestion`, whose options are picked with the arrow keys, so approving costs a keypress instead of a typed sentence. Offer those three and no more: Claude Code appends a free-text choice of its own, and that is where an edit gets typed. Agents without such a tool ask in plain text. The gate is what matters, not the widget.
-
-The prompt does not replace showing the message. Option labels are a few words long and cannot carry a commit message — print the block above first, then ask.
-
-If the reply is ambiguous, ask again. Never resolve an ambiguity in favour of committing.
-
-On approval: stage the explicit paths (`git add -- <path> ...`), then commit by piping the message rather than inlining it, so that Korean text, quotes, and `#` survive intact:
+With an existing staged selection, review `git diff --cached` and commit the index as it stands, preserving partial staging. Otherwise stage the reviewed paths with `git add -- <path> ...`. Once staging succeeds, write the message via standard input:
 
 ```bash
 git commit -F - <<'MSG'
-<approved message>
+<commit message>
 MSG
 ```
 
 **Never pass `--cleanup=strip`, and never let an editor open.** Git's default cleanup for `-F`/`-m` is whitespace-only, so a `#` survives wherever it sits — including at the start of a line. Under `strip`, that line is deleted outright and a smart commit loses its directive without a word.
 
-Then **verify what was actually recorded**:
+After a successful commit, verify the recorded message:
 
 ```bash
 git log -1 --format=%B
 ```
 
-Compare it to the approved text. A `prepare-commit-msg` hook, a commit template, or an injected trailer will show up here — and `Co-Authored-By` is exactly the thing this check exists to catch. Any difference: report it, and offer `git commit --amend -F -` with the approved text. Do not amend silently.
+Compare it to the intended text. A `prepare-commit-msg` hook, a commit template, or an injected trailer will show up here — and `Co-Authored-By` is exactly the thing this check exists to catch. Any difference: report it, and offer `git commit --amend -F -` with the intended text. Do not amend silently.
 
 Report the short SHA and the subject.
 
@@ -206,7 +185,7 @@ Report the short SHA and the subject.
 
 - `git push -u origin <branch>` for a branch with no upstream; plain `git push` when it has one
 - **Never `--force`.** `--force-with-lease` only when the user asks for it by name and says why
-- If the current branch is the default branch, confirm before pushing — using the same selection prompt as step 8 where one exists. Say it out loud rather than assuming the answer
+- If the current branch is the default branch, name the branch and confirm before pushing. Use a selection prompt when available.
 - Report the result, including the remote branch URL when the host prints one
 
 ## When something is off
@@ -216,4 +195,4 @@ Say it and stop, rather than producing a plausible commit:
 - **Convention genuinely unreadable** — new repository, shallow clone, three commits of `wip`. Ask; do not default to Conventional Commits because it is popular.
 - **The diff does not match what the user said they changed.** Trust the diff, raise the discrepancy.
 - **A generated or vendored file dominates the diff** — lockfiles, build output, minified bundles. Confirm it belongs in this commit.
-- **The change is large and incoherent.** Offer the split. One commit that says "여러 수정" is worse than three that say what they did.
+- **The intended scope is unclear.** Ask which changes belong together. One commit that says "여러 수정" is worse than three that say what they did.
